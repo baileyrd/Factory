@@ -94,6 +94,47 @@ class ThreadsTest(unittest.TestCase):
         self.assertTrue(any("builder" in m for m in messages))
 
 
+class DomainMapTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp())
+        write(self.root, "knowledge/rust-expert.md", agent("rust-expert"))
+        write(self.root, "standards/rust.md", agent("rust"))
+
+    def problems(self, text: str) -> list[str]:
+        write(self.root, "domains.json", text)
+        return [p.message for p in check.check_domain_map(self.root)]
+
+    def test_absent_is_fine(self) -> None:
+        self.assertEqual(check.check_domain_map(self.root), [])
+
+    def test_valid(self) -> None:
+        text = '{"rust": {"knowledge": ["knowledge/rust-expert.md"], "standards": ["standards/rust.md"]}}'
+        self.assertEqual(self.problems(text), [])
+
+    def test_not_json_or_not_object(self) -> None:
+        self.assertIn("not JSON", self.problems("{")[0])
+        self.assertIn("object", self.problems("[]")[0])
+
+    def test_bad_tokens(self) -> None:
+        for token in ("*", "a/b", "..", ""):
+            with self.subTest(token=token):
+                text = f'{{"{token}": {{"standards": ["standards/rust.md"]}}}}'
+                self.assertIn("token", self.problems(text)[0])
+
+    def test_bad_entries(self) -> None:
+        cases = {
+            '{"rust": {}}': "non-empty",
+            '{"rust": {"roles": ["roles/x.md"]}}': "unknown key",
+            '{"rust": {"knowledge": "knowledge/rust-expert.md"}}': "list of paths",
+            '{"rust": {"knowledge": ["knowledge/missing.md"]}}': "not a file",
+            '{"rust": {"knowledge": ["standards/rust.md"]}}': "not a file",
+            '{"rust": {"standards": ["standards/../knowledge/rust-expert.md"]}}': "not a file",
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                self.assertIn(expected, self.problems(text)[0])
+
+
 class RepoTest(unittest.TestCase):
     def test_repo_passes(self) -> None:
         problems = check.run(REPO)
