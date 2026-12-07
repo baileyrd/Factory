@@ -1,4 +1,4 @@
-"""Catalog checks: frontmatter, project leaks in generic layers, overlay references, thread coverage, domain map.
+"""Catalog checks: frontmatter, project leaks in generic layers, overlay references, thread coverage, domain map, digests.
 
 Run: python3 -m tools.check [repo_root]
 """
@@ -21,6 +21,8 @@ _BACKTICKED = re.compile(r"`([a-z0-9][a-z0-9-]*)`")
 _TOKEN = re.compile(r"[A-Za-z0-9._-]+")
 DOMAIN_MAP = "domains.json"
 DOMAIN_KINDS: tuple[str, ...] = ("knowledge", "standards")
+DIGESTS = "knowledge/digests"
+DIGEST_BYTES = 4096
 
 
 @dataclass(frozen=True)
@@ -140,11 +142,41 @@ def _check_domain(path: Path, root: Path, token: str, entry: object) -> list[Pro
         if not isinstance(files, list) or not all(isinstance(f, str) for f in files):
             problems.append(Problem(path, f"{token}.{kind}: must be a list of paths"))
             continue
+        folders = (Path(kind), Path(DIGESTS)) if kind == "knowledge" else (Path(kind),)
         problems += [
             Problem(path, f"{token}.{kind}: {f!r} is not a file in {kind}/")
             for f in files
-            if Path(f).parent != Path(kind) or not (root / f).is_file()
+            if Path(f).parent not in folders or not (root / f).is_file()
         ]
+        if kind == "knowledge":
+            problems += _check_pairs(path, token, files)
+    return problems
+
+
+def _check_pairs(path: Path, token: str, files: list[str]) -> list[Problem]:
+    """Each mapped expert is listed with its digest, and each digest with its expert."""
+    listed = set(files)
+    problems: list[Problem] = []
+    for f in files:
+        parent, name = Path(f).parent, Path(f).name
+        if parent == Path("knowledge") and f"{DIGESTS}/{name}" not in listed:
+            problems.append(Problem(path, f"{token}.knowledge: {f!r} is listed without {DIGESTS}/{name}"))
+        if parent == Path(DIGESTS) and f"knowledge/{name}" not in listed:
+            problems.append(Problem(path, f"{token}.knowledge: {f!r} is listed without knowledge/{name}"))
+    return problems
+
+
+def check_digest(path: Path, root: Path) -> list[Problem]:
+    """A digest fits the composer's budget and names the expert it summarizes."""
+    problems: list[Problem] = []
+    size = len(path.read_bytes())
+    if size > DIGEST_BYTES:
+        problems.append(Problem(path, f"{size} bytes, over the {DIGEST_BYTES}-byte digest cap"))
+    source = f"knowledge/{path.name}"
+    if frontmatter(path.read_text(encoding="utf-8")).get("digest_of") != source:
+        problems.append(Problem(path, f"`digest_of` must be {source}"))
+    elif not (root / source).is_file():
+        problems.append(Problem(path, f"{source} does not exist"))
     return problems
 
 
@@ -154,6 +186,8 @@ def run(root: Path) -> list[Problem]:
     for folder in GENERIC_DIRS:
         for path in catalog_files(root, folder):
             problems += check_frontmatter(path) + check_leaks(path)
+    for path in catalog_files(root, DIGESTS):
+        problems += check_frontmatter(path) + check_leaks(path) + check_digest(path, root)
     for path in catalog_files(root, "overlays"):
         problems += check_overlay(path, root)
     return problems + check_threads(root) + check_domain_map(root)
