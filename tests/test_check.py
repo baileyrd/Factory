@@ -108,7 +108,7 @@ class DomainMapTest(unittest.TestCase):
         self.assertEqual(check.check_domain_map(self.root), [])
 
     def test_valid(self) -> None:
-        text = '{"rust": {"knowledge": ["knowledge/rust-expert.md"], "standards": ["standards/rust.md"]}}'
+        text = '{"rust": {"standards": ["standards/rust.md"]}}'
         self.assertEqual(self.problems(text), [])
 
     def test_not_json_or_not_object(self) -> None:
@@ -120,6 +120,13 @@ class DomainMapTest(unittest.TestCase):
             with self.subTest(token=token):
                 text = f'{{"{token}": {{"standards": ["standards/rust.md"]}}}}'
                 self.assertIn("token", self.problems(text)[0])
+
+    def test_digest_pairs(self) -> None:
+        write(self.root, "knowledge/digests/rust-expert.md", agent("rust-expert"))
+        both = '{"rust": {"knowledge": ["knowledge/rust-expert.md", "knowledge/digests/rust-expert.md"]}}'
+        self.assertEqual(self.problems(both), [])
+        self.assertIn("without knowledge/digests", self.problems('{"rust": {"knowledge": ["knowledge/rust-expert.md"]}}')[0])
+        self.assertIn("without knowledge/rust", self.problems('{"rust": {"knowledge": ["knowledge/digests/rust-expert.md"]}}')[0])
 
     def test_bad_entries(self) -> None:
         cases = {
@@ -133,6 +140,28 @@ class DomainMapTest(unittest.TestCase):
         for text, expected in cases.items():
             with self.subTest(text=text):
                 self.assertIn(expected, self.problems(text)[0])
+
+
+class DigestTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp())
+        write(self.root, "knowledge/rust-expert.md", agent("rust-expert"))
+
+    def digest(self, body: str = "short", source: str = "knowledge/rust-expert.md") -> list[str]:
+        text = f"---\nname: rust-expert\ndescription: d\ndigest_of: {source}\n---\n\n{body}\n"
+        path = write(self.root, "knowledge/digests/rust-expert.md", text)
+        return [p.message for p in check.check_digest(path, self.root)]
+
+    def test_valid(self) -> None:
+        self.assertEqual(self.digest(), [])
+
+    def test_over_cap(self) -> None:
+        self.assertIn("digest cap", self.digest("x" * check.DIGEST_BYTES)[0])
+
+    def test_wrong_or_missing_source(self) -> None:
+        self.assertIn("digest_of", self.digest(source="knowledge/other-expert.md")[0])
+        (self.root / "knowledge/rust-expert.md").unlink()
+        self.assertIn("does not exist", self.digest()[0])
 
 
 class RepoTest(unittest.TestCase):

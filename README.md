@@ -8,13 +8,13 @@ A software factory: base roles, generic knowledge and house standards, bound to 
 
 ```
 roles/       Planner, Architect, Builder, Reviewer, Tester, Retro + _protocol.md (flow, gates, handoff)
-knowledge/   59 generic domain experts; know no project
+knowledge/   59 generic domain experts; know no project. digests/: a 4 KiB digest per expert in domains.json, for lens prompts
 standards/   rust, interface, gui: musts (Reviewer can block) and shoulds (flagged)
 overlays/    _template.md and drafts; the live copy goes in each target repo at .factory/overlay.md
 threads/     one kickoff prompt per role thread + the shared loop
 lenses/      one plain prompt per board lens (architect, research, adversary, operator); read verbatim by rusty_orch, so no frontmatter or title
 lens.json    board lens config at the repo root: providers, ceilings, lens bindings; its prompts are lenses/<id>.md
-domains.json claim domain token → the knowledge and standards files it loads; rusty_orch composes them into lens prompts, the agent gateway serves each token as a skill pack
+domains.json claim domain token → the knowledge and standards files it loads; each expert is listed with its digest; rusty_orch composes the digests into lens prompts, the agent gateway serves each token as a skill pack
 docs/        factory-map.svg
 tools/       catalog check
 ```
