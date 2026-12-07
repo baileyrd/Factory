@@ -1,10 +1,11 @@
-"""Catalog checks: frontmatter, project leaks in generic layers, overlay references, thread coverage.
+"""Catalog checks: frontmatter, project leaks in generic layers, overlay references, thread coverage, domain map.
 
 Run: python3 -m tools.check [repo_root]
 """
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from dataclasses import dataclass
@@ -17,6 +18,9 @@ PRIVATE_TERMS: tuple[str, ...] = (
 )
 _FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 _BACKTICKED = re.compile(r"`([a-z0-9][a-z0-9-]*)`")
+_TOKEN = re.compile(r"[A-Za-z0-9._-]+")
+DOMAIN_MAP = "domains.json"
+DOMAIN_KINDS: tuple[str, ...] = ("knowledge", "standards")
 
 
 @dataclass(frozen=True)
@@ -103,6 +107,47 @@ def check_threads(root: Path) -> list[Problem]:
     return missing + orphan
 
 
+def check_domain_map(root: Path) -> list[Problem]:
+    """`domains.json` maps a token to files in its kind's folder that exist; absent is fine.
+
+    The token is a path segment for the skill-pack server, so it is `[A-Za-z0-9._-]+`, never `*`.
+    """
+    path = root / DOMAIN_MAP
+    if not path.exists():
+        return []
+    try:
+        domains = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as err:
+        return [Problem(path, f"not JSON: {err}")]
+    if not isinstance(domains, dict):
+        return [Problem(path, "top level must be an object of domain tokens")]
+    problems: list[Problem] = []
+    for token, entry in domains.items():
+        problems += _check_domain(path, root, token, entry)
+    return problems
+
+
+def _check_domain(path: Path, root: Path, token: str, entry: object) -> list[Problem]:
+    if not _TOKEN.fullmatch(token) or token in (".", ".."):
+        return [Problem(path, f"token {token!r} must be [A-Za-z0-9._-]+")]
+    if not isinstance(entry, dict) or not entry:
+        return [Problem(path, f"{token}: must be a non-empty object")]
+    problems: list[Problem] = []
+    for kind, files in entry.items():
+        if kind not in DOMAIN_KINDS:
+            problems.append(Problem(path, f"{token}: unknown key {kind!r}"))
+            continue
+        if not isinstance(files, list) or not all(isinstance(f, str) for f in files):
+            problems.append(Problem(path, f"{token}.{kind}: must be a list of paths"))
+            continue
+        problems += [
+            Problem(path, f"{token}.{kind}: {f!r} is not a file in {kind}/")
+            for f in files
+            if Path(f).parent != Path(kind) or not (root / f).is_file()
+        ]
+    return problems
+
+
 def run(root: Path) -> list[Problem]:
     """All checks over the repo at `root`."""
     problems: list[Problem] = []
@@ -111,7 +156,7 @@ def run(root: Path) -> list[Problem]:
             problems += check_frontmatter(path) + check_leaks(path)
     for path in catalog_files(root, "overlays"):
         problems += check_overlay(path, root)
-    return problems + check_threads(root)
+    return problems + check_threads(root) + check_domain_map(root)
 
 
 def main(argv: list[str]) -> int:

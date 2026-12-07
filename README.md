@@ -14,6 +14,7 @@ overlays/    _template.md and drafts; the live copy goes in each target repo at 
 threads/     one kickoff prompt per role thread + the shared loop
 lenses/      one plain prompt per board lens (architect, research, adversary, operator); read verbatim by rusty_orch, so no frontmatter or title
 lens.json    board lens config at the repo root: providers, ceilings, lens bindings; its prompts are lenses/<id>.md
+domains.json claim domain token → the knowledge and standards files it loads; rusty_orch composes them into lens prompts, the agent gateway serves each token as a skill pack
 docs/        factory-map.svg
 tools/       catalog check
 ```
