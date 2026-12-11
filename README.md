@@ -4,6 +4,13 @@ A software factory: base roles, generic knowledge and house standards, bound to 
 
 ![How the pieces fit](docs/factory-map.svg)
 
+## Capabilities
+
+- `agent-roles`: Base roles for a software factory with a shared handoff protocol and two human gates
+- `domain-knowledge`: Generic domain expert knowledge files with short digests
+- `house-standards`: Rust, interface and GUI standards that reviewers apply
+- `project-overlays`: Overlays that bind roles, knowledge and rules to a project
+
 ## Layout
 
 ```
